@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "barbershop",
-    "slug": "barbershop",
+    "name": "Corte Barbershop",
+    "slug": "Corte Barbershop",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
