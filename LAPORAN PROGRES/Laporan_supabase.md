@@ -53,3 +53,23 @@
 3. Tampilan Desk. Pesanan & Tampilan Profile ( Untuk Menambahkan Layanan  )
 
 <img src="pesanandanprofil.gif" width="50%" >
+
+## Dashboard Admin ###
+
+###  Tambah Layanan 
+
+<img src="tambah_layanan.gif" width="50%" >
+
+###  Edit dan hapus Layanan 
+
+<img src="edit_dan_hapus.gif" width="50%" >
+
+###  Tambah Produk
+
+<img src="tambah_produk.gif" width="50%" >
+
+###  Edit dan Hapus Produk
+
+<img src="edit_produk.gif" width="50%" >
+
+
