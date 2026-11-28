@@ -35,7 +35,7 @@ export default function AppTabs() {
         options={{
           title: 'Home',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="home-outline" size={size} color={color} />
+            <Ionicons name="home-outline" size={size} color={color as string} />
           ),
         }}
       />
@@ -45,7 +45,7 @@ export default function AppTabs() {
         options={{
           title: 'Booking',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="calendar-outline" size={size} color={color} />
+            <Ionicons name="calendar-outline" size={size} color={color as string} />
           ),
         }}
       />
@@ -55,7 +55,7 @@ export default function AppTabs() {
         options={{
           title: 'Shop',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="bag-outline" size={size} color={color} />
+            <Ionicons name="bag-outline" size={size} color={color as string} />
           ),
         }}
       />
@@ -65,7 +65,7 @@ export default function AppTabs() {
         options={{
           title: 'Pesanan',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="receipt-outline" size={size} color={color} />
+            <Ionicons name="receipt-outline" size={size} color={color as string} />
           ),
         }}
       />
@@ -75,7 +75,7 @@ export default function AppTabs() {
         options={{
           title: 'Profile',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="person-outline" size={size} color={color} />
+            <Ionicons name="person-outline" size={size} color={color as string} />
           ),
         }}
       />

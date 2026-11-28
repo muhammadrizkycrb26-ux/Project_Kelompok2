@@ -158,7 +158,10 @@ export async function initAuth(): Promise<void> {
     const { data } = await supabase.auth.getSession();
     const session = data.session;
     if (session) {
-      const user = await fetchProfile(session.user.id, session.user.email ?? "");
+      const user = await fetchProfile(
+        session.user.id,
+        session.user.email ?? "",
+      );
       setState({ user, ready: true });
       return;
     }
@@ -254,13 +257,16 @@ export function getAuthRedirectUrl(): string {
   if (Platform.OS === "web" && typeof window !== "undefined") {
     return `${window.location.origin}/auth/callback`;
   }
-  // Mengikuti `scheme` di app.json. Di Expo Go berbentuk exp://..., di
-  // development build berbentuk <scheme>://auth/callback
+  // Di APK / development build hasilnya cortebarbershop://auth/callback
+  // (mengikuti `scheme` di app.json). Alamat ini HARUS terdaftar persis di
+  // Supabase > Authentication > URL Configuration > Redirect URLs.
   return Linking.createURL("auth/callback");
 }
 
 /** Menukar authorization code dari URL dengan sesi Supabase (langkah PKCE). */
-export async function exchangeSessionFromUrl(url: string): Promise<string | null> {
+export async function exchangeSessionFromUrl(
+  url: string,
+): Promise<string | null> {
   const parsed = Linking.parse(url);
   const params = parsed.queryParams ?? {};
   const oauthError = params.error_description ?? params.error;
@@ -268,7 +274,14 @@ export async function exchangeSessionFromUrl(url: string): Promise<string | null
   const code = params.code;
   if (!code || Array.isArray(code)) return "Kode login tidak ditemukan.";
   const { error } = await supabase.auth.exchangeCodeForSession(code);
-  return error ? translateAuthError(error) : null;
+  if (error) {
+    // Kode hanya sekali pakai: bila jalur lain (rute auth/callback) sudah
+    // menukarnya, sesi sudah ada dan ini bukan kegagalan.
+    const { data } = await supabase.auth.getSession();
+    if (data.session) return null;
+    return translateAuthError(error);
+  }
+  return null;
 }
 
 /** Membaca sesi yang sedang aktif -> mengisi state pengguna (dipakai setelah OAuth). */
@@ -288,39 +301,44 @@ export async function syncUserFromSession(): Promise<LocalUser | null> {
   }
 }
 
-/**
- * Login dengan Google. Mengembalikan { user, error }.
- * - HP: membuka browser sistem, lalu kembali lewat redirect URL.
- * - Web: seluruh halaman diarahkan ke Google, lalu kembali ke /auth/callback
- *   (user bernilai null; sesi dipulihkan oleh halaman callback).
- */
 export async function signInWithGoogle(): Promise<{
   user: LocalUser | null;
   error: string | null;
 }> {
   try {
     const redirectTo = getAuthRedirectUrl();
-    console.log("[auth] redirectTo =", redirectTo);
+    if (__DEV__) console.log("[auth] redirectTo =", redirectTo);
 
     if (Platform.OS === "web") {
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
-        options: { redirectTo },
+        options: {
+          redirectTo,
+          queryParams: { prompt: "select_account" },
+        },
       });
       return { user: null, error: error ? translateAuthError(error) : null };
     }
 
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo, skipBrowserRedirect: true },
+      options: {
+        redirectTo,
+        skipBrowserRedirect: true,
+        queryParams: { prompt: "select_account" },
+      },
     });
     if (error || !data.url) {
       return { user: null, error: translateAuthError(error) };
     }
 
     const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+    if (__DEV__) console.log("[auth] hasil browser =", result.type);
     if (result.type !== "success") {
-      return { user: null, error: null }; // dibatalkan pengguna
+      // Dibatalkan pengguna. Di Android browser juga bisa tertutup sendiri
+      // sementara rute /auth/callback yang menyelesaikan login dan
+      // mengarahkan ke dashboard.
+      return { user: null, error: null };
     }
     const exchangeError = await exchangeSessionFromUrl(result.url);
     if (exchangeError) return { user: null, error: exchangeError };
@@ -340,7 +358,9 @@ export async function signInWithGoogle(): Promise<{
  * membocorkan apakah sebuah email terdaftar (materi slide 15). Hanya masalah
  * jaringan / batas percobaan yang dilaporkan.
  */
-export async function requestPasswordReset(email: string): Promise<string | null> {
+export async function requestPasswordReset(
+  email: string,
+): Promise<string | null> {
   const { error } = await supabase.auth.resetPasswordForEmail(
     email.trim().toLowerCase(),
     { redirectTo: getAuthRedirectUrl() },
@@ -361,7 +381,9 @@ export function consumeRecovery(): boolean {
   return pending;
 }
 
-export async function updatePassword(newPassword: string): Promise<string | null> {
+export async function updatePassword(
+  newPassword: string,
+): Promise<string | null> {
   const { error } = await supabase.auth.updateUser({ password: newPassword });
   return error ? translateAuthError(error) : null;
 }

@@ -19,12 +19,12 @@ import {
   RefreshControl,
   SafeAreaView,
   ScrollView,
-  StatusBar,
   Text,
   TextInput,
   View,
 } from "react-native";
 import { addProductOrder, type PaymentMethod } from "@/data/orders-store";
+import { StatusBar } from "expo-status-bar";
 
 const C = {
   bg: "#F7F4EF",
@@ -379,10 +379,7 @@ export default function ShopScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar
-        barStyle={darkMode ? "light-content" : "dark-content"}
-        backgroundColor={darkMode ? "#151413" : C.bg}
-      />
+      <StatusBar style={darkMode ? "light" : "dark"} />
 
       {/* Satu FlatList sebagai scroll utama untuk seluruh halaman */}
       <FlatList
