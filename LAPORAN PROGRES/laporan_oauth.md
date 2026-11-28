@@ -8,8 +8,8 @@
 
 ## Halaman Register ##
 
-<img src=".gif" width="50%" >
+<img src="registrasi_Oauth.gif" width="50%" >
 
 ## Halaman login ##
 
-<img src=".gif" width="50%" >
+<img src="login_Oauth.gif" width="50%" >
