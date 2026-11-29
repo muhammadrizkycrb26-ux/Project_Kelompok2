@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from "react";
+import { Platform } from "react-native";
+import { File } from "expo-file-system";
 
 import { supabase } from "@/lib/supabase";
 import type { Product } from "./products";
@@ -139,18 +141,28 @@ function detectExt(uri: string, headerMime: string | null): "jpg" | "png" | "web
 }
 
 async function uploadPhoto(bucket: string, uri: string): Promise<string> {
-  // File lokal diubah ke ArrayBuffer dulu: upload langsung dari uri
-  // tidak andal di React Native.
-  let res: Response;
+  let body: ArrayBuffer | Uint8Array;
+  let headerMime: string | null = null;
   try {
-    res = await fetch(uri);
+    if (Platform.OS === "web") {
+      // Di web uri berbentuk blob:/data:, fetch bekerja normal.
+      const res = await fetch(uri);
+      body = await res.arrayBuffer();
+      headerMime = res.headers.get("content-type");
+    } else {
+      // Di HP, baca file lokal langsung lewat expo-file-system.
+      body = await new File(uri).bytes();
+    }
   } catch {
     throw new Error("Gagal membaca file foto dari perangkat. Pilih foto lagi.");
   }
-  const buffer = await res.arrayBuffer();
-  const ext = detectExt(uri, res.headers.get("content-type"));
+  // Pengaman: file kosong/rusak jangan sampai terunggah.
+  if (body.byteLength < 1024) {
+    throw new Error("File foto kosong atau rusak. Pilih foto lagi.");
+  }
+  const ext = detectExt(uri, headerMime);
   const path = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-  const { error } = await supabase.storage.from(bucket).upload(path, buffer, {
+  const { error } = await supabase.storage.from(bucket).upload(path, body, {
     contentType: MIME_BY_EXT[ext],
   });
   if (error) throw error;

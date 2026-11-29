@@ -17,7 +17,8 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "com.cortebarbershop.app"
     },
     "web": {
       "output": "static",
@@ -36,12 +37,21 @@
       "expo-font",
       "expo-secure-store",
       "expo-web-browser",
-      "expo-image",
-      "expo-status-bar"
+      "expo-image"
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "c16f95d7-ed30-4068-b91e-4893339cb3ea"
+      }
     }
   }
 }

@@ -12,6 +12,14 @@ import {
 //  - login Google di WEB (halaman diarahkan balik ke /auth/callback?code=...)
 //  - tautan "lupa kata sandi" di email (web maupun HP)
 // Login Google di HP diselesaikan langsung oleh signInWithGoogle(), tanpa rute ini.
+// Rute ini menerima kembalinya pengguna dari:
+//  - login Google di WEB (halaman diarahkan balik ke /auth/callback?code=...)
+//  - login Google di HP (APK / development build): Android membuka app lewat
+//    cortebarbershop://auth/callback?code=...
+//  - tautan "lupa kata sandi" di email (web maupun HP)
+// Kode hanya sekali pakai; exchangeSessionFromUrl() aman bila signInWithGoogle()
+// sudah lebih dulu menukarnya.
+
 export default function AuthCallback() {
   const params = useLocalSearchParams<{
     code?: string;
