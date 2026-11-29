@@ -13,7 +13,7 @@ import {
 
 import { ProductFormModal, ServiceFormModal } from "@/components/admin-forms";
 import AppText from "@/components/app-text";
-import ForecastSection from "@/components/forecast-section";
+
 import { signOut, useCurrentUser } from "@/data/auth";
 import {
   addProduct,
@@ -578,7 +578,6 @@ export default function AdminDashboardScreen() {
         )}
 
         {/* ========== PREDIKSI (Fitur AI) ========== */}
-        {tab === "Prediksi" && <ForecastSection />}
       </ScrollView>
 
       {/* Modal form */}

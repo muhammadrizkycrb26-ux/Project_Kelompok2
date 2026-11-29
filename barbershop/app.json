@@ -37,7 +37,8 @@
       "expo-font",
       "expo-secure-store",
       "expo-web-browser",
-      "expo-image"
+      "expo-image",
+      "react-native-fast-tflite"
     ],
     "experiments": {
       "typedRoutes": true,

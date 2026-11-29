@@ -1,0 +1,10 @@
+Folder ini dipakai di LAPTOP (bukan di dalam proyek aplikasi).
+1. Taruh train.py dari dosen di folder ini (jangan diubah).
+2. pip install tensorflow pandas numpy
+3. python train.py --data data_dummy.csv
+4. python export_mapping.py --data data_dummy.csv
+5. Salin ke assets/ai/ proyek, dengan nama baru:
+   model.tflite   -> recommender.tflite
+   metrics.json   -> recommender_metrics.json
+   mapping.json   -> recommender_mapping.json
+Akun demo: python buat_dummy.py --uuid <UUID akun Supabase Anda>  (lalu ulangi langkah 3-5)

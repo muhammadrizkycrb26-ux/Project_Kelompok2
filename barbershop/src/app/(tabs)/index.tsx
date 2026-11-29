@@ -18,6 +18,7 @@ import {
 // ✅ 1. `services` tidak diimpor lagi dari sini, diganti hook di bawah
 import { getServicePriceLabel } from "@/data/services";
 import { useServices } from "@/data/catalog-store";
+import RecommendationSection from "@/components/recommendation-section";
 
 const COLORS = {
   background: "#F7F4EF",
@@ -123,6 +124,9 @@ export default function HomeScreen() {
             <Text style={styles.openText}>OPEN</Text>
           </View>
         </View>
+
+        {/* Rekomendasi Untuk Kamu (Fitur AI K5) */}
+        <RecommendationSection />
 
         <View style={styles.sectionHeader}>
           <View>
