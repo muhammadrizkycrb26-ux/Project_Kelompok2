@@ -45,10 +45,10 @@ import {
   type OrderStatus,
 } from "@/data/orders-store";
 
-type AdminTab = "Ringkasan" | "Pesanan" | "Produk" | "Layanan" | "Prediksi";
+type AdminTab = "Ringkasan" | "Pesanan" | "Produk" | "Layanan";
 type StatusFilter = "Semua" | OrderStatus;
 
-const TABS: AdminTab[] = ["Ringkasan", "Pesanan", "Produk", "Layanan", "Prediksi"];
+const TABS: AdminTab[] = ["Ringkasan", "Pesanan", "Produk", "Layanan"];
 const STATUS_FILTERS: StatusFilter[] = [
   "Semua",
   "Menunggu Proses",
@@ -576,8 +576,6 @@ export default function AdminDashboardScreen() {
             )}
           </View>
         )}
-
-        {/* ========== PREDIKSI (Fitur AI) ========== */}
       </ScrollView>
 
       {/* Modal form */}
