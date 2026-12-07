@@ -1,8 +1,8 @@
 {
-  "precision@5": 0.25000000000000006,
-  "recall@5": 0.625,
+  "precision@5": 0.2,
+  "recall@5": 0.5,
   "n_test_users": 20,
-  "n_users": 200,
+  "n_users": 208,
   "n_items": 18,
   "data_source": "data_dummy.csv"
 }
