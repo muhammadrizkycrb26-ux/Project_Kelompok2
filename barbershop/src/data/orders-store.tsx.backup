@@ -1,0 +1,900 @@
+import { useSyncExternalStore } from "react";
+
+import { supabase } from "@/lib/supabase";
+import { getCurrentUser } from "./auth";
+import { loadProducts } from "./catalog-store";
+
+export type OrderStatus =
+  | "Menunggu Proses"
+  | "Sedang Dikirim"
+  | "Selesai"
+  | "Batal";
+
+export type BookingOrder = {
+  id: string;
+  type: "booking";
+  customerName: string;
+  serviceName: string;
+  date: string;
+  dateKey: string;
+  time: string;
+  durationMinutes: number;
+  price: number;
+  status: OrderStatus;
+  createdAt: string;
+};
+
+export type PaymentMethod = "Transfer Bank" | "E-Wallet" | "Debit";
+
+export type ProductOrderItem = {
+  productId: string;
+  name: string;
+  price: number;
+  quantity: number;
+};
+
+export type ProductOrder = {
+  id: string;
+  type: "product";
+  items: ProductOrderItem[];
+  total: number;
+  paymentMethod: PaymentMethod;
+  status: OrderStatus;
+  createdAt: string;
+};
+
+export type Order = BookingOrder | ProductOrder;
+
+export type NewBooking = {
+  customerName: string;
+  serviceName: string;
+  dateKey: string;
+  time: string;
+  durationMinutes: number;
+  price: number;
+};
+
+/* ---------------- Langganan (pub/sub) ---------------- */
+
+const listeners = new Set<() => void>();
+
+function notify() {
+  listeners.forEach((listener) => listener());
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/* ---------------- State ---------------- */
+
+type Slot = {
+  dateKey: string;
+  start: number;
+  end: number;
+};
+
+type Status = {
+  loading: boolean;
+  error: string | null;
+};
+
+let orders: Order[] = [];
+let bookedSlots: Slot[] = [];
+
+let status: Status = {
+  loading: false,
+  error: null,
+};
+
+// Nomor versi untuk mencegah respons lama menimpa data terbaru.
+let ordersRequestVersion = 0;
+let slotsRequestVersion = 0;
+
+function setStatus(patch: Partial<Status>) {
+  status = { ...status, ...patch };
+  notify();
+}
+
+// Memastikan akun masih sama dengan akun pemilik request.
+function isSameUser(userId: string): boolean {
+  return getCurrentUser()?.id === userId;
+}
+
+// Membatalkan request pemuatan pesanan yang masih berjalan.
+function invalidateOrdersRequest() {
+  ordersRequestVersion++;
+}
+
+// Membatalkan request pemuatan jadwal yang masih berjalan.
+function invalidateSlotsRequest() {
+  slotsRequestVersion++;
+}
+
+export function useOrders() {
+  return useSyncExternalStore(
+    subscribe,
+    () => orders,
+    () => orders,
+  );
+}
+
+/** Slot jam yang sudah terisi. */
+export function useBookedSlots() {
+  return useSyncExternalStore(
+    subscribe,
+    () => bookedSlots,
+    () => bookedSlots,
+  );
+}
+
+export function useOrderStatus() {
+  return useSyncExternalStore(
+    subscribe,
+    () => status,
+    () => status,
+  );
+}
+
+export const getOrderError = () => status.error;
+
+/* ---------------- Pemetaan database ---------------- */
+
+type BookingRow = {
+  kode: string;
+  nama_pelanggan: string;
+  layanan_nama: string;
+  tanggal: string;
+  jam_mulai: number;
+  durasi: number;
+  harga: number;
+  status: OrderStatus;
+  created_at: string;
+};
+
+type PesananRow = {
+  kode: string;
+  metode_bayar: PaymentMethod;
+  total: number;
+  status: OrderStatus;
+  created_at: string;
+  item_pesanan: {
+    produk_id: string | null;
+    nama: string;
+    harga: number;
+    jumlah: number;
+  }[];
+};
+
+const BOOKING_COLUMNS =
+  "kode, nama_pelanggan, layanan_nama, tanggal, jam_mulai, durasi, harga, status, created_at";
+
+const PESANAN_COLUMNS =
+  "kode, metode_bayar, total, status, created_at, item_pesanan(produk_id, nama, harga, jumlah)";
+
+function formatLongDate(dateKey: string): string {
+  const [year, month, day] = dateKey.split("-").map(Number);
+
+  return new Date(year, month - 1, day).toLocaleDateString("id-ID", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+}
+
+function minutesToTime(minutes: number): string {
+  const hour = String(Math.floor(minutes / 60)).padStart(2, "0");
+  const minute = String(minutes % 60).padStart(2, "0");
+
+  return `${hour}.${minute}`;
+}
+
+function timeToMinutes(time: string): number {
+  const [hour, minute] = time.split(".").map(Number);
+
+  return hour * 60 + minute;
+}
+
+function bookingFromRow(r: BookingRow): BookingOrder {
+  return {
+    id: r.kode,
+    type: "booking",
+    customerName: r.nama_pelanggan,
+    serviceName: r.layanan_nama,
+    date: formatLongDate(r.tanggal),
+    dateKey: r.tanggal,
+    time: minutesToTime(r.jam_mulai),
+    durationMinutes: r.durasi,
+    price: r.harga,
+    status: r.status,
+    createdAt: r.created_at,
+  };
+}
+
+function productOrderFromRow(r: PesananRow): ProductOrder {
+  return {
+    id: r.kode,
+    type: "product",
+    items: r.item_pesanan.map((i) => ({
+      productId: i.produk_id ?? "",
+      name: i.nama,
+      price: i.harga,
+      quantity: i.jumlah,
+    })),
+    total: r.total,
+    paymentMethod: r.metode_bayar,
+    status: r.status,
+    createdAt: r.created_at,
+  };
+}
+
+/* ---------------- Pesan error ---------------- */
+
+function translateError(e: unknown): string {
+  console.warn("[orders-store] error:", e);
+
+  const err = e as {
+    message?: string;
+    code?: string;
+  };
+
+  if (err?.code === "23P01") {
+    return "Jadwal itu baru saja diambil pelanggan lain. Silakan pilih jam lain.";
+  }
+
+  if (
+    err?.message?.includes("Failed to fetch") ||
+    err?.message?.includes("Network request failed")
+  ) {
+    return "Tidak bisa terhubung ke Supabase. Periksa koneksi internet.";
+  }
+
+  if (err?.message?.includes("row-level security")) {
+    return "Akses ditolak. Pastikan Anda sudah masuk dan punya izin untuk aksi ini.";
+  }
+
+  return err?.message ?? "Terjadi kesalahan tak terduga.";
+}
+
+const byNewest = (a: Order, b: Order) =>
+  new Date(b.createdAt).getTime() -
+  new Date(a.createdAt).getTime();
+
+/* ---------------- Memuat jadwal ---------------- */
+
+// Mengambil jadwal tanpa langsung mengubah state.
+async function fetchSlots(): Promise<Slot[]> {
+  const { data, error } = await supabase.rpc("booking_terisi");
+
+  if (error) throw error;
+
+  return (
+    data as {
+      tanggal: string;
+      jam_mulai: number;
+      durasi: number;
+    }[]
+ import { useSyncExternalStore } from "react";
+
+import { supabase } from "@/lib/supabase";
+import { getCurrentUser } from "./auth";
+import { loadProducts } from "./catalog-store";
+
+export type OrderStatus =
+  | "Menunggu Proses"
+  | "Sedang Dikirim"
+  | "Selesai"
+  | "Batal";
+
+export type BookingOrder = {
+  id: string;
+  type: "booking";
+  customerName: string;
+  serviceName: string;
+  date: string;
+  dateKey: string;
+  time: string;
+  durationMinutes: number;
+  price: number;
+  status: OrderStatus;
+  createdAt: string;
+};
+
+export type PaymentMethod = "Transfer Bank" | "E-Wallet" | "Debit";
+
+export type ProductOrderItem = {
+  productId: string;
+  name: string;
+  price: number;
+  quantity: number;
+};
+
+export type ProductOrder = {
+  id: string;
+  type: "product";
+  items: ProductOrderItem[];
+  total: number;
+  paymentMethod: PaymentMethod;
+  status: OrderStatus;
+  createdAt: string;
+};
+
+export type Order = BookingOrder | ProductOrder;
+
+export type NewBooking = {
+  customerName: string;
+  serviceName: string;
+  dateKey: string;
+  time: string;
+  durationMinutes: number;
+  price: number;
+};
+
+/* ---------------- Langganan (pub/sub) ---------------- */
+
+const listeners = new Set<() => void>();
+
+function notify() {
+  listeners.forEach((listener) => listener());
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/* ---------------- State ---------------- */
+
+type Slot = {
+  dateKey: string;
+  start: number;
+  end: number;
+};
+
+type Status = {
+  loading: boolean;
+  error: string | null;
+};
+
+let orders: Order[] = [];
+let bookedSlots: Slot[] = [];
+
+let status: Status = {
+  loading: false,
+  error: null,
+};
+
+// Nomor versi untuk mencegah respons lama menimpa data terbaru.
+let ordersRequestVersion = 0;
+let slotsRequestVersion = 0;
+
+function setStatus(patch: Partial<Status>) {
+  status = { ...status, ...patch };
+  notify();
+}
+
+// Memastikan akun masih sama dengan akun pemilik request.
+function isSameUser(userId: string): boolean {
+  return getCurrentUser()?.id === userId;
+}
+
+// Membatalkan request pemuatan pesanan yang masih berjalan.
+function invalidateOrdersRequest() {
+  ordersRequestVersion++;
+}
+
+// Membatalkan request pemuatan jadwal yang masih berjalan.
+function invalidateSlotsRequest() {
+  slotsRequestVersion++;
+}
+
+export function useOrders() {
+  return useSyncExternalStore(
+    subscribe,
+    () => orders,
+    () => orders,
+  );
+}
+
+/** Slot jam yang sudah terisi. */
+export function useBookedSlots() {
+  return useSyncExternalStore(
+    subscribe,
+    () => bookedSlots,
+    () => bookedSlots,
+  );
+}
+
+export function useOrderStatus() {
+  return useSyncExternalStore(
+    subscribe,
+    () => status,
+    () => status,
+  );
+}
+
+export const getOrderError = () => status.error;
+
+/* ---------------- Pemetaan database ---------------- */
+
+type BookingRow = {
+  kode: string;
+  nama_pelanggan: string;
+  layanan_nama: string;
+  tanggal: string;
+  jam_mulai: number;
+  durasi: number;
+  harga: number;
+  status: OrderStatus;
+  created_at: string;
+};
+
+type PesananRow = {
+  kode: string;
+  metode_bayar: PaymentMethod;
+  total: number;
+  status: OrderStatus;
+  created_at: string;
+  item_pesanan: {
+    produk_id: string | null;
+    nama: string;
+    harga: number;
+    jumlah: number;
+  }[];
+};
+
+const BOOKING_COLUMNS =
+  "kode, nama_pelanggan, layanan_nama, tanggal, jam_mulai, durasi, harga, status, created_at";
+
+const PESANAN_COLUMNS =
+  "kode, metode_bayar, total, status, created_at, item_pesanan(produk_id, nama, harga, jumlah)";
+
+function formatLongDate(dateKey: string): string {
+  const [year, month, day] = dateKey.split("-").map(Number);
+
+  return new Date(year, month - 1, day).toLocaleDateString("id-ID", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+}
+
+function minutesToTime(minutes: number): string {
+  const hour = String(Math.floor(minutes / 60)).padStart(2, "0");
+  const minute = String(minutes % 60).padStart(2, "0");
+
+  return `${hour}.${minute}`;
+}
+
+function timeToMinutes(time: string): number {
+  const [hour, minute] = time.split(".").map(Number);
+
+  return hour * 60 + minute;
+}
+
+function bookingFromRow(r: BookingRow): BookingOrder {
+  return {
+    id: r.kode,
+    type: "booking",
+    customerName: r.nama_pelanggan,
+    serviceName: r.layanan_nama,
+    date: formatLongDate(r.tanggal),
+    dateKey: r.tanggal,
+    time: minutesToTime(r.jam_mulai),
+    durationMinutes: r.durasi,
+    price: r.harga,
+    status: r.status,
+    createdAt: r.created_at,
+  };
+}
+
+function productOrderFromRow(r: PesananRow): ProductOrder {
+  return {
+    id: r.kode,
+    type: "product",
+    items: r.item_pesanan.map((i) => ({
+      productId: i.produk_id ?? "",
+      name: i.nama,
+      price: i.harga,
+      quantity: i.jumlah,
+    })),
+    total: r.total,
+    paymentMethod: r.metode_bayar,
+    status: r.status,
+    createdAt: r.created_at,
+  };
+}
+
+/* ---------------- Pesan error ---------------- */
+
+function translateError(e: unknown): string {
+  console.warn("[orders-store] error:", e);
+
+  const err = e as {
+    message?: string;
+    code?: string;
+  };
+
+  if (err?.code === "23P01") {
+    return "Jadwal itu baru saja diambil pelanggan lain. Silakan pilih jam lain.";
+  }
+
+  if (
+    err?.message?.includes("Failed to fetch") ||
+    err?.message?.includes("Network request failed")
+  ) {
+    return "Tidak bisa terhubung ke Supabase. Periksa koneksi internet.";
+  }
+
+  if (err?.message?.includes("row-level security")) {
+    return "Akses ditolak. Pastikan Anda sudah masuk dan punya izin untuk aksi ini.";
+  }
+
+  return err?.message ?? "Terjadi kesalahan tak terduga.";
+}
+
+const byNewest = (a: Order, b: Order) =>
+  new Date(b.createdAt).getTime() -
+  new Date(a.createdAt).getTime();
+
+/* ---------------- Memuat jadwal ---------------- */
+
+// Mengambil jadwal tanpa langsung mengubah state.
+async function fetchSlots(): Promise<Slot[]> {
+  const { data, error } = await supabase.rpc("booking_terisi");
+
+  if (error) throw error;
+
+  return (
+    data as {
+      tanggal: string;
+      jam_mulai: number;
+      durasi: number;
+    }[]
+  ).map((r) => ({
+    dateKey: r.tanggal,
+    start: r.jam_mulai,
+    end: r.jam_mulai + r.durasi,
+  }));
+}
+
+// Memuat jadwal dengan perlindungan terhadap request lama.
+async function loadSlots(): Promise<void> {
+  const requestVersion = ++slotsRequestVersion;
+
+  const slots = await fetchSlots();
+
+  if (requestVersion !== slotsRequestVersion) {
+    return;
+  }
+
+  bookedSlots = slots;
+  notify();
+}
+
+/* ---------------- Memuat pesanan ---------------- */
+
+/**
+ * Memuat pesanan pengguna yang sedang login.
+ *
+ * Hasil hanya diterapkan jika:
+ * 1. Request masih merupakan request terbaru.
+ * 2. Pengguna yang login masih sama dengan pemilik request.
+ *
+ * RLS Supabase tetap menjadi lapisan pengamanan utama.
+ */
+export async function loadOrders(): Promise<void> {
+  const currentUser = getCurrentUser();
+
+  if (!currentUser) {
+    clearOrders();
+    return;
+  }
+
+  const requestedUserId = currentUser.id;
+
+  const requestVersion = ++ordersRequestVersion;
+  const slotRequestVersion = ++slotsRequestVersion;
+
+  setStatus({
+    loading: true,
+    error: null,
+  });
+
+  try {
+    const [bookings, pesanan, slots] = await Promise.all([
+      supabase
+        .from("booking")
+        .select(BOOKING_COLUMNS)
+        .order("created_at", { ascending: false }),
+
+      supabase
+        .from("pesanan")
+        .select(PESANAN_COLUMNS)
+        .order("created_at", { ascending: false }),
+
+      fetchSlots(),
+    ]);
+
+    // Tolak hasil dari akun lama atau request yang sudah kedaluwarsa.
+    if (
+      requestVersion !== ordersRequestVersion ||
+      !isSameUser(requestedUserId)
+    ) {
+      return;
+    }
+
+    if (bookings.error) throw bookings.error;
+    if (pesanan.error) throw pesanan.error;
+
+    orders = [
+      ...(bookings.data as BookingRow[]).map(bookingFromRow),
+      ...(pesanan.data as unknown as PesananRow[]).map(
+        productOrderFromRow,
+      ),
+    ].sort(byNewest);
+
+    // Jadwal hanya diperbarui jika belum ada request jadwal yang lebih baru.
+    if (slotRequestVersion === slotsRequestVersion) {
+      bookedSlots = slots;
+    }
+
+    setStatus({
+      loading: false,
+      error: null,
+    });
+  } catch (e) {
+    if (
+      requestVersion !== ordersRequestVersion ||
+      !isSameUser(requestedUserId)
+    ) {
+      return;
+    }
+
+    setStatus({
+      loading: false,
+      error: translateError(e),
+    });
+  }
+}
+
+/** Kosongkan data ketika logout atau akun berganti. */
+export function clearOrders() {
+  // Membuat seluruh request sebelumnya tidak berlaku.
+  invalidateOrdersRequest();
+  invalidateSlotsRequest();
+
+  orders = [];
+  bookedSlots = [];
+
+  status = {
+    loading: false,
+    error: null,
+  };
+
+  notify();
+}
+
+/* ---------------- Booking ---------------- */
+
+export function isBookingSlotAvailable(
+  dateKey: string,
+  time: string,
+  durationMinutes: number,
+): boolean {
+  const start = timeToMinutes(time);
+  const end = start + durationMinutes;
+
+  return !bookedSlots.some(
+    (slot) =>
+      slot.dateKey === dateKey &&
+      start < slot.end &&
+      slot.start < end,
+  );
+}
+
+/** Menambahkan booking baru. */
+export async function addBookingOrder(
+  data: NewBooking,
+): Promise<BookingOrder | null> {
+  const userId = getCurrentUser()?.id;
+
+  if (!userId) {
+    setStatus({
+      error: "Silakan masuk terlebih dahulu untuk booking.",
+    });
+
+    return null;
+  }
+
+  setStatus({
+    loading: true,
+    error: null,
+  });
+
+  const { data: row, error } = await supabase
+    .from("booking")
+    .insert({
+      nama_pelanggan: data.customerName,
+      layanan_nama: data.serviceName,
+      tanggal: data.dateKey,
+      jam_mulai: timeToMinutes(data.time),
+      durasi: data.durationMinutes,
+      harga: data.price,
+    })
+    .select(BOOKING_COLUMNS)
+    .single();
+
+  // Jangan memperbarui state jika akun sudah berubah.
+  if (!isSameUser(userId)) {
+    return null;
+  }
+
+  if (error) {
+    setStatus({
+      loading: false,
+      error: translateError(error),
+    });
+
+    void loadSlots().catch(() => {});
+    return null;
+  }
+
+  const order = bookingFromRow(row as BookingRow);
+
+  // Batalkan request lama agar tidak menimpa booking baru.
+  invalidateOrdersRequest();
+  invalidateSlotsRequest();
+
+  orders = [order, ...orders];
+
+  bookedSlots = [
+    ...bookedSlots,
+    {
+      dateKey: order.dateKey,
+      start: timeToMinutes(order.time),
+      end:
+        timeToMinutes(order.time) +
+        order.durationMinutes,
+    },
+  ];
+
+  setStatus({
+    loading: false,
+    error: null,
+  });
+
+  return order;
+}
+
+/* ---------------- Pesanan produk ---------------- */
+
+export async function addProductOrder(
+  items: ProductOrderItem[],
+  paymentMethod: PaymentMethod,
+): Promise<ProductOrder | null> {
+  if (items.length === 0) return null;
+
+  const userId = getCurrentUser()?.id;
+
+  if (!userId) {
+    setStatus({
+      error: "Silakan masuk terlebih dahulu untuk berbelanja.",
+    });
+
+    return null;
+  }
+
+  setStatus({
+    loading: true,
+    error: null,
+  });
+
+  // Harga dan stok dihitung ulang oleh fungsi database.
+  const { data, error } = await supabase.rpc("buat_pesanan", {
+    p_items: items.map((i) => ({
+      produk_id: i.productId,
+      jumlah: i.quantity,
+    })),
+    p_metode: paymentMethod,
+  });
+
+  if (!isSameUser(userId)) {
+    return null;
+  }
+
+  if (error) {
+    setStatus({
+      loading: false,
+      error: translateError(error),
+    });
+
+    void loadProducts();
+    return null;
+  }
+
+  const kode = (
+    data as {
+      o_id: string;
+      o_kode: string;
+    }[]
+  )[0]?.o_kode;
+
+  if (!kode) {
+    setStatus({
+      loading: false,
+      error: "Kode pesanan tidak ditemukan setelah transaksi berhasil.",
+    });
+
+    return null;
+  }
+
+  const { data: row, error: readError } = await supabase
+    .from("pesanan")
+    .select(PESANAN_COLUMNS)
+    .eq("kode", kode)
+    .single();
+
+  if (!isSameUser(userId)) {
+    return null;
+  }
+
+  if (readError) {
+    setStatus({
+      loading: false,
+      error: translateError(readError),
+    });
+
+    return null;
+  }
+
+  const order = productOrderFromRow(
+    row as unknown as PesananRow,
+  );
+
+  invalidateOrdersRequest();
+
+  orders = [order, ...orders];
+
+  setStatus({
+    loading: false,
+    error: null,
+  });
+
+  void loadProducts();
+
+  return order;
+}
+
+/* ---------------- Ubah status ---------------- */
+
+function patchLocalStatus(
+  id: string,
+  next: OrderStatus,
+) {
+  invalidateOrdersRequest();
+
+  orders = orders.map((order) =>
+    order.id === id
+      ? { ...order, status: next }
+      : order,
+  );
+
+  if (next === "Batal") {
+    const cancelled = orders.find(
+      (o) => o.id === id,
+    );
+
+    if (cancelled?.type === "booking") {
+      invalidateSlotsRequest();
+
+      const start = timeToMinutes(cancelled.time);
+      const end = start + cancelled.durationMinutes;
+
+      bookedSlots = bookedSlots.filter(
+        (s) =>
+          !(
+            s.dateKey === cancelled.dateKey
