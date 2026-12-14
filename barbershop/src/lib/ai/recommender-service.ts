@@ -3,6 +3,7 @@
 // Jalur TFLite (on-device) hanya aktif di DEVELOPMENT BUILD. react-native-fast-tflite
 // adalah modul native dan TIDAK ada di Expo Go / web — di sana otomatis dipakai
 // fallback "Terpopuler" (JS murni) dengan label jujur, bukan "model TFLite".
+import { Asset } from 'expo-asset';
 import * as Crypto from "expo-crypto";
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import { Platform } from "react-native";
@@ -80,7 +81,14 @@ export async function muatModelRekom(): Promise<any | null> {
   }
   try {
     const { loadTensorflowModel } = require("react-native-fast-tflite");
-    model = await loadTensorflowModel(require("../../../assets/ai/recommender.tflite"), []);
+    
+    // PERBAIKAN: Gunakan Asset.fromModule untuk mendapatkan local URI file TFLite
+    const modelAsset = Asset.fromModule(require("../../../assets/ai/recommender.tflite"));
+    await modelAsset.downloadAsync();
+    const modelUri = modelAsset.localUri || modelAsset.uri;
+
+    model = await loadTensorflowModel(modelUri, []);
+    
     const ins = model.inputs;
     if (!Array.isArray(ins) || ins.length !== 2 || ins.some((t: any) => t.dataType !== "int32")) {
       throw new Error(`Input model harus 2 tensor int32 (user, item); dapat: ${JSON.stringify(ins)}`);
