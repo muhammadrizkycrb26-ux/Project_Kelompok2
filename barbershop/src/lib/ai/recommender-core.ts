@@ -1,12 +1,7 @@
-// Inti rekomendasi Corte Barbershop (fungsi murni, tanpa React Native/Supabase).
-// Sepasang dengan k5_recommender/train.py (dosen) + export_mapping.py:
-//   model = embedding user (16) + embedding item (16) -> dot -> sigmoid.
-//   Input model = INDEKS user dan INDEKS item (int32), bukan id teks.
-//   Indeks = posisi di mapping.json -> "users" / "items" (hasil sorted(), sama dengan train.py).
+// Inti rekomendasi Corte Barbershop.
+// Fungsi murni tanpa React Native dan Supabase.
 
 export function keSlug(nama: string): string {
-  // Sama dengan slug item_id di data.csv / export_data.sql: huruf kecil,
-  // rangkaian karakter selain a-z/0-9 -> satu "_", buang "_" di ujung.
   return nama
     .trim()
     .toLowerCase()
@@ -18,10 +13,11 @@ export type NamaInput = "user" | "item";
 
 export interface PetaModel {
   items: string[];
-  users: string[]; // user_id di data latih (sudah di-hash md5)
+  users: string[];
   indeksUser: Map<string, number>;
   popularity: Record<string, number>;
-  inputOrder: NamaInput[]; // urutan input di FILE TFLITE
+  inputOrder: NamaInput[];
+  dataSource: string | null;
 }
 
 export interface KartuMetrik {
@@ -31,54 +27,239 @@ export interface KartuMetrik {
   dataSource: string | null;
 }
 
-/** Baca recommender_mapping.json; null bila bentuknya tidak sesuai. */
-export function bacaPeta(json: any): PetaModel | null {
-  const { items, users, popularity, input_order: order } = json ?? {};
-  const semuaString = (a: unknown) => Array.isArray(a) && a.length > 0 && a.every((x) => typeof x === "string");
-  if (!semuaString(items) || !semuaString(users)) return null;
-  if (!Array.isArray(order) || order.length !== 2 || !order.includes("user") || !order.includes("item")) return null;
+function isRecord(
+  value: unknown,
+): value is Record<string, unknown> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value)
+  );
+}
+
+function isStringArray(
+  value: unknown,
+): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every(
+      (item) =>
+        typeof item === "string" &&
+        item.trim().length > 0,
+    )
+  );
+}
+
+/**
+ * Membaca dan memvalidasi mapping model.
+ */
+export function bacaPeta(json: unknown): PetaModel | null {
+  if (!isRecord(json)) return null;
+
+  const items = json.items;
+  const users = json.users;
+  const order = json.input_order;
+  const popularity = json.popularity;
+
+  if (!isStringArray(items) || !isStringArray(users)) {
+    return null;
+  }
+
+  // Mencegah ID duplikat.
+  if (
+    new Set(items).size !== items.length ||
+    new Set(users).size !== users.length
+  ) {
+    return null;
+  }
+
+  // Validasi urutan input TFLite.
+  if (
+    !Array.isArray(order) ||
+    order.length !== 2 ||
+    !order.includes("user") ||
+    !order.includes("item")
+  ) {
+    return null;
+  }
+
+  // Validasi jumlah pada metadata mapping.
+  if (
+    json.n_users !== undefined &&
+    json.n_users !== users.length
+  ) {
+    return null;
+  }
+
+  if (
+    json.n_items !== undefined &&
+    json.n_items !== items.length
+  ) {
+    return null;
+  }
+
+  // Validasi popularity.
+  const popularitas: Record<string, number> = {};
+
+  if (popularity !== undefined && popularity !== null) {
+    if (!isRecord(popularity)) return null;
+
+    for (const [slug, nilai] of Object.entries(popularity)) {
+      if (
+        !items.includes(slug) ||
+        typeof nilai !== "number" ||
+        !Number.isFinite(nilai) ||
+        nilai < 0
+      ) {
+        return null;
+      }
+
+      popularitas[slug] = nilai;
+    }
+  }
+
   return {
     items,
     users,
-    indeksUser: new Map<string, number>(users.map((u: string, i: number) => [u, i])),
-    popularity: popularity ?? {},
-    inputOrder: order,
+    indeksUser: new Map(
+      users.map((user, index) => [user, index]),
+    ),
+    popularity: popularitas,
+    inputOrder: order as NamaInput[],
+    dataSource:
+      typeof json.data_source === "string"
+        ? json.data_source
+        : null,
   };
 }
 
-export function bacaMetrik(json: any): KartuMetrik | null {
-  if (!json || typeof json !== "object") return null;
-  const num = (v: unknown) => (typeof v === "number" ? v : null);
-  return {
-    precision: num(json["precision@5"]),
-    recall: num(json["recall@5"]),
-    nTestUsers: num(json["n_test_users"]),
-    dataSource: typeof json.data_source === "string" ? json.data_source : null,
-  };
-}
+/**
+ * Membaca dan memvalidasi metrics.json.
+ */
+export function bacaMetrik(
+  json: unknown,
+): KartuMetrik | null {
+  if (!isRecord(json)) return null;
 
-/** Mapping harus sepasang dengan model (jumlah user/item sama dengan metrics.json). */
-export function validasiPasangan(peta: PetaModel, metrikJson: any): string | null {
-  if (metrikJson?.n_users !== peta.users.length || metrikJson?.n_items !== peta.items.length) {
+  const bacaRate = (nilai: unknown): number | null => {
     return (
-      `recommender_mapping.json (user=${peta.users.length}, item=${peta.items.length}) tidak sepasang dengan ` +
-      `recommender_metrics.json (user=${metrikJson?.n_users}, item=${metrikJson?.n_items}). ` +
-      "Jalankan ulang export_mapping.py dengan data.csv yang sama dengan train.py."
+      typeof nilai === "number" &&
+      Number.isFinite(nilai) &&
+      nilai >= 0 &&
+      nilai <= 1
+    )
+      ? nilai
+      : null;
+  };
+
+  const bacaJumlah = (nilai: unknown): number | null => {
+    return (
+      typeof nilai === "number" &&
+      Number.isInteger(nilai) &&
+      nilai >= 0
+    )
+      ? nilai
+      : null;
+  };
+
+  return {
+    precision: bacaRate(json["precision@5"]),
+    recall: bacaRate(json["recall@5"]),
+    nTestUsers: bacaJumlah(json["n_test_users"]),
+    dataSource:
+      typeof json.data_source === "string"
+        ? json.data_source
+        : null,
+  };
+}
+
+/**
+ * Memastikan mapping dan metrics berasal dari
+ * konfigurasi dataset yang sama.
+ */
+export function validasiPasangan(
+  peta: PetaModel,
+  metrikJson: unknown,
+): string | null {
+  if (!isRecord(metrikJson)) {
+    return "File recommender_metrics.json tidak valid.";
+  }
+
+  const nUsers = metrikJson.n_users;
+  const nItems = metrikJson.n_items;
+
+  if (
+    !Number.isInteger(nUsers) ||
+    !Number.isInteger(nItems) ||
+    (nUsers as number) < 1 ||
+    (nItems as number) < 1
+  ) {
+    return "Metadata jumlah pengguna atau item tidak valid.";
+  }
+
+  if (
+    nUsers !== peta.users.length ||
+    nItems !== peta.items.length
+  ) {
+    return (
+      `Mapping tidak sepasang dengan metrics. ` +
+      `Mapping: user=${peta.users.length}, item=${peta.items.length}. ` +
+      `Metrics: user=${nUsers}, item=${nItems}.`
     );
   }
+
+  const sumberMetrik =
+    typeof metrikJson.data_source === "string"
+      ? metrikJson.data_source
+      : null;
+
+  if (
+    peta.dataSource &&
+    sumberMetrik &&
+    peta.dataSource !== sumberMetrik
+  ) {
+    return "Sumber dataset pada mapping dan metrics berbeda.";
+  }
+
   return null;
 }
 
 /**
- * Susun buffer input sesuai URUTAN DI FILE TFLITE.
- * Converter TFLite mengubah urutan input (mis. 'item' dulu, baru 'user'); salah urutan
- * tidak error — hasilnya diam-diam salah.
+ * Menyusun input sesuai urutan tensor TFLite.
  */
-export function susunInput(order: NamaInput[], indeksUser: number, indeksItem: number): ArrayBuffer[] {
-  return order.map((nama) => new Int32Array([nama === "user" ? indeksUser : indeksItem]).buffer as ArrayBuffer);
+export function susunInput(
+  order: NamaInput[],
+  indeksUser: number,
+  indeksItem: number,
+): ArrayBuffer[] {
+  if (
+    order.length !== 2 ||
+    !order.includes("user") ||
+    !order.includes("item")
+  ) {
+    throw new Error("Urutan input TFLite tidak valid.");
+  }
+
+  if (
+    !Number.isInteger(indeksUser) ||
+    indeksUser < 0 ||
+    !Number.isInteger(indeksItem) ||
+    indeksItem < 0
+  ) {
+    throw new Error("Indeks pengguna atau item tidak valid.");
+  }
+
+  return order.map((nama) =>
+    new Int32Array([
+      nama === "user" ? indeksUser : indeksItem,
+    ]).buffer,
+  );
 }
 
-/** Top-K skor tertinggi di antara item yang ada di katalog dan belum dicoba. */
+/**
+ * Mengambil Top-K rekomendasi.
+ */
 export function urutkanTopK(
   skor: ArrayLike<number>,
   items: string[],
@@ -86,12 +267,45 @@ export function urutkanTopK(
   tersedia: Set<string>,
   k: number,
 ): { slug: string; skor: number }[] {
-  const kandidat: { slug: string; skor: number; i: number }[] = [];
-  for (let i = 0; i < items.length; i++) {
-    const s = items[i];
-    if (sudahDicoba.has(s) || !tersedia.has(s) || !Number.isFinite(skor[i])) continue;
-    kandidat.push({ slug: s, skor: skor[i], i });
+  if (!Number.isInteger(k) || k <= 0) {
+    return [];
   }
-  kandidat.sort((a, b) => b.skor - a.skor || a.i - b.i); // skor sama -> urutan indeks (stabil)
-  return kandidat.slice(0, k).map(({ slug, skor }) => ({ slug, skor }));
+
+  const kandidat: {
+    slug: string;
+    skor: number;
+    i: number;
+  }[] = [];
+
+  const sudahDitambahkan = new Set<string>();
+
+  for (let i = 0; i < items.length; i++) {
+    const slug = items[i];
+    const nilai = skor[i];
+
+    if (
+      sudahDicoba.has(slug) ||
+      !tersedia.has(slug) ||
+      !Number.isFinite(nilai) ||
+      sudahDitambahkan.has(slug)
+    ) {
+      continue;
+    }
+
+    sudahDitambahkan.add(slug);
+
+    kandidat.push({
+      slug,
+      skor: nilai,
+      i,
+    });
+  }
+
+  kandidat.sort(
+    (a, b) => b.skor - a.skor || a.i - b.i,
+  );
+
+  return kandidat
+    .slice(0, k)
+    .map(({ slug, skor }) => ({ slug, skor }));
 }

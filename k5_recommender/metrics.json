@@ -1,0 +1,8 @@
+{
+  "precision@5": 0.19000000000000003,
+  "recall@5": 0.475,
+  "n_test_users": 20,
+  "n_users": 206,
+  "n_items": 23,
+  "data_source": ".\\k5_recommender\\data_dummy.csv"
+}

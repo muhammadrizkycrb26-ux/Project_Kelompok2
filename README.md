@@ -1,10 +1,10 @@
 # Corte Barbershop
 
-Corte Barbershop adalah aplikasi mobile yang dirancang untuk memudahkan pelanggan dalam mengakses layanan barbershop secara praktis. Aplikasi ini menyediakan informasi berbagai layanan pangkas rambut dan perawatan, lengkap dengan deskripsi serta harga, sehingga pelanggan dapat memilih layanan yang sesuai dengan kebutuhan mereka.
+Corte Barbershop merupakan aplikasi berbasis mobile yang dikembangkan untuk mempermudah pelanggan dalam memperoleh layanan barbershop. Aplikasi ini menyajikan berbagai pilihan layanan potong rambut dan perawatan, disertai penjelasan serta informasi biaya agar pelanggan dapat menentukan layanan sesuai keinginan dan kebutuhan.
 
-Selain pemesanan jadwal layanan, aplikasi ini menyediakan toko produk perawatan rambut yang dilengkapi katalog produk, informasi harga dan stok, serta keranjang belanja. Pengguna juga dapat melihat daftar pesanan, memantau status pesanan, dan mengelola informasi profil melalui satu aplikasi.
+Tidak hanya menyediakan fitur reservasi jadwal, aplikasi ini juga memiliki fitur toko yang menawarkan berbagai produk perawatan rambut. Setiap produk dilengkapi dengan informasi harga, ketersediaan stok, dan fitur keranjang belanja. Selain itu, pelanggan dapat mengakses riwayat pesanan, memeriksa perkembangan status pesanan, serta memperbarui informasi akun melalui aplikasi.
 
-Aplikasi Corte Barbershop dikembangkan menggunakan React Native dan Expo dengan navigasi yang terdiri dari lima menu utama, yaitu Home, Booking, Shop, Pesanan, dan Profil. Dengan antarmuka yang sederhana dan modern, aplikasi ini diharapkan dapat memberikan pengalaman yang lebih mudah dan nyaman bagi pelanggan dalam memesan layanan serta membeli produk perawatan rambut.
+Pengembangan Corte Barbershop menggunakan teknologi React Native dan Expo dengan lima menu navigasi utama, yaitu Home, Booking, Shop, Pesanan, dan Profil. Aplikasi ini mengusung tampilan yang modern dan mudah digunakan dengan tujuan memberikan kenyamanan kepada pelanggan dalam melakukan reservasi layanan maupun membeli produk perawatan rambut secara lebih efisien.
 
 ## Fitur utama aplikasi
 

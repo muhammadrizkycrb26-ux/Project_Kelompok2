@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+﻿import { useSyncExternalStore } from "react";
 
 import { supabase } from "@/lib/supabase";
 import { getCurrentUser } from "./auth";

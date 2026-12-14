@@ -38,7 +38,8 @@
       "expo-secure-store",
       "expo-web-browser",
       "expo-image",
-      "react-native-fast-tflite"
+      "react-native-fast-tflite",
+      "expo-status-bar"
     ],
     "experiments": {
       "typedRoutes": true,
