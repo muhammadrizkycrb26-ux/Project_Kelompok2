@@ -60,7 +60,7 @@ Aplikasi ini dilengkapi dengan sistem rekomendasi berbasis Artificial Intelligen
 **Langkah instalasi:**
 
 1. Buka tautan unduhan APK yang diberikan oleh kelompok pengembang.
-2. Unduh file APK Corte Barbershop.
+2. Unduh file APK [Corte Barbershop.](n)
 3. Buka file APK melalui perangkat Android.
 4. Jika muncul permintaan izin instalasi dari sumber tidak dikenal, izinkan instalasi untuk sumber tersebut.
 5. Ketuk tombol **Instal**.
